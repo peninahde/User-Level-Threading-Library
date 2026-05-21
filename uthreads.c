@@ -1,4 +1,5 @@
 #include "uthreads.h"
+#include "uthread_helper.h"
 
 static thread_t thread_pool[MAX_THREAD_NUM];
 static char thread_stack[MAX_THREAD_NUM][STACK_SIZE];
