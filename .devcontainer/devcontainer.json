@@ -11,7 +11,14 @@
         "vscode": {
             "settings": {
                 "telemetry.enableTelemetry": false,
-                "extensions.ignoreRecommendations": false
+                "extensions.ignoreRecommendations": false,
+                // --- ADDED FOR INTELLESENSE FIX ---
+                "C_Cpp.default.compilerPath": "/usr/bin/gcc",
+                "C_Cpp.default.cStandard": "gnu11",
+                "C_Cpp.default.intelliSenseMode": "linux-gcc-x64",
+                "C_Cpp.default.defines": [
+                    "_GNU_SOURCE"
+                ]
             },
             "extensions": [
                 "ms-vscode.cpptools",
