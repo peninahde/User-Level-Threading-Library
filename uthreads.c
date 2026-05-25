@@ -5,13 +5,42 @@ static thread_t thread_pool[MAX_THREAD_NUM];
 static char thread_stack[MAX_THREAD_NUM][STACK_SIZE];
 queue ready_queue;
 int current_tid;
-
+static int global_quantum_usecs;
+static int total_quantum_count;
 
 
 int uthread_init(int quantum_usecs){
+    if (quantum_usecs <= 0) {
+        fprintf(stderr, "thread library error: quantum_usecs must be positive\n");
+        return -1;
+    }
+    global_quantum_usecs = quantum_usecs;
+    total_quantum_count = 1;
+    thread_pool[0].quantums = 1;
     current_tid = 0;
     init_queue(&ready_queue);
-    //TODO: Finish
+
+    //signal handler
+    struct sigaction sa;
+    struct itimerval timer;
+    sa.sa_handler = timer_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    if (sigaction(SIGVTALRM, &sa, NULL) == -1) {
+        fprintf(stderr, "system error: sigaction failed\n");
+        exit(1);
+    }
+    // Configure the virtual timer.
+    timer.it_value.tv_sec = quantum_usecs / 1000000; //need to make sure it is legal in whole seconds
+    timer.it_value.tv_usec = quantum_usecs % 1000000; //remainder will be the microseconds
+    timer.it_interval.tv_sec = timer.it_value.tv_sec; //intervals must match the initial values
+    timer.it_interval.tv_usec = timer.it_value.tv_usec; 
+    
+    if (setitimer(ITIMER_VIRTUAL, &timer, NULL) == -1) {
+        perror("setitimer");
+        return 1;
+    }
+    
     return 0;
 }
 
@@ -112,7 +141,7 @@ int uthread_resume(int tid){
 }
 
 int uthread_sleep(int num_quantums){
-    //fill in 
+     //TO DO!!!!!
     return 0;
 }
 
@@ -128,12 +157,12 @@ int uthread_get_tid(){
 }
 
 int uthread_get_total_quantums(){
-    //fill in 
+     //TO DO!!!!!
     return 0;
 }
 
 int uthread_get_quantums(int tid){
-    //fill in 
+     //TO DO!!!!!
     return 0;
 }
 
@@ -180,7 +209,7 @@ counters
 * @param signum The signal number, e.g., SIGVTALRM.
 */
 void timer_handler(int signum){
-    //fill in 
+    //TO DO!!!!!
 }
 
 /**
