@@ -43,9 +43,9 @@ void remove_from_queue_by_id(queue* q, int id) {
         return;
     }
     q->size--;
-    while (current % MAX_THREAD_NUM != (q->rear_idx - 1 + MAX_THREAD_NUM) % MAX_THREAD_NUM) { //Until the array has finished shifting
-        q->items[current % MAX_THREAD_NUM] = q->items[(current + 1) % MAX_THREAD_NUM];
-        current++;
+    while (current != (q->rear_idx - 1 + MAX_THREAD_NUM) % MAX_THREAD_NUM) { //Until the array has finished shifting
+        q->items[current] = q->items[(current + 1) % MAX_THREAD_NUM];
+        current = (current + 1) % MAX_THREAD_NUM;
     }
     q->items[(q->rear_idx - 1 + MAX_THREAD_NUM) % MAX_THREAD_NUM] = -1; //Mod of - in C is - so add MAX_THREAD_NUM
     q->rear_idx = (q->rear_idx - 1 + MAX_THREAD_NUM) % MAX_THREAD_NUM; 

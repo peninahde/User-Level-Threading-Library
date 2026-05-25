@@ -4,10 +4,12 @@
 static thread_t thread_pool[MAX_THREAD_NUM];
 static char thread_stack[MAX_THREAD_NUM][STACK_SIZE];
 queue ready_queue;
+int current_tid;
 
 
 
 int uthread_init(int quantum_usecs){
+    current_tid = 0;
     init_queue(&ready_queue);
     //TODO: Finish
     return 0;
@@ -57,7 +59,7 @@ int uthread_terminate(int tid){
     }
     remove_from_queue_by_id(&ready_queue, tid); //If not in ready does nothing
     thread_pool[tid].state = THREAD_TERMINATED;
-    if(tid == uthread_get_tid()) { //If self schedules the next thread
+    if(tid ==  current_tid) { //If self schedules the next thread
         schedule_next();
         while(1); //For compiler optimizations
     }
@@ -66,12 +68,46 @@ int uthread_terminate(int tid){
 }
 
 int uthread_block(int tid){
-    //fill in 
+    if (tid < 0 || tid >= MAX_THREAD_NUM) {
+        fprintf(stderr, "thread library error: thread id %d is out of bounds\n", tid);
+        return -1;
+    }
+    if (tid == 0) {
+        return -1;
+    }
+    sigset_t old_mask;
+    mask(&old_mask);
+    if (thread_pool[tid].state == THREAD_UNUSED || thread_pool[tid].state == THREAD_TERMINATED) { //Invalid thread
+        fprintf(stderr, "thread library error: thread id %d does not exist\n", tid);
+        unmask(&old_mask);
+        return -1;
+    }
+    remove_from_queue_by_id(&ready_queue, tid);
+    thread_pool[tid].state = THREAD_BLOCKED;
+    if (tid == current_tid) {
+        schedule_next();
+    }
+    unmask(&old_mask);
     return 0;
 }
 
 int uthread_resume(int tid){
-    //fill in 
+    if (tid < 0 || tid >= MAX_THREAD_NUM) {
+        fprintf(stderr, "thread library error: thread id %d is out of bounds\n", tid);
+        return -1;
+    }
+    sigset_t old_mask;
+    mask(&old_mask);
+    if (thread_pool[tid].state == THREAD_UNUSED || thread_pool[tid].state == THREAD_TERMINATED) { //Invalid thread
+        fprintf(stderr, "thread library error: thread id %d does not exist\n", tid);
+        unmask(&old_mask);
+        return -1;
+    }
+    if (thread_pool[tid].state == THREAD_BLOCKED) {//TODO: need to add timing restriction
+        enqueue(&ready_queue, tid);
+        thread_pool[tid].state = THREAD_READY;
+    }
+    unmask(&old_mask);
     return 0;
 }
 
@@ -81,13 +117,14 @@ int uthread_sleep(int num_quantums){
 }
 
 int uthread_get_tid(){
-    for (int i = 0; i < MAX_THREAD_NUM; i++) {
-        if (thread_pool[i].state == THREAD_RUNNING) {
-            return i;
-        }
-    }
-    fprintf(stderr, "thread library error: no thread is marked as running\n");
-    return -1;
+    return current_tid;
+    // for (int i = 0; i < MAX_THREAD_NUM; i++) {
+    //     if (thread_pool[i].state == THREAD_RUNNING) {
+    //         return i;
+    //     }
+    // }
+    // fprintf(stderr, "thread library error: no thread is marked as running\n");
+    // return -1;
 }
 
 int uthread_get_total_quantums(){
@@ -108,7 +145,12 @@ int uthread_get_quantums(int tid){
 * It handles state transitions and triggers a context switch.
 */
 void schedule_next(void){
-    //fill in 
+    int new_tid = dequeue(&ready_queue); //TODO: problem if there is only 1 thread that runs out of quantum
+    if (thread_pool[current_tid].state == THREAD_RUNNING) {
+        thread_pool[current_tid].state = THREAD_READY;
+        enqueue(&ready_queue, current_tid);
+    }
+    context_switch(&thread_pool[current_tid], &thread_pool[new_tid]);
 }
 
 /**
@@ -121,7 +163,11 @@ context of the next uthread.
 * @param next Pointer to the next uthread's TCB.
 */
 void context_switch(thread_t *current, thread_t *next){
-    //fill in 
+    if (sigsetjmp(current->env, 1) == 0) {
+        current_tid = next->tid;
+        next->state = THREAD_RUNNING;
+        siglongjmp(next->env, 1);
+    }
 }
 
 /**
