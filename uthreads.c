@@ -120,7 +120,7 @@ int uthread_block(int tid){
     return 0;
 }
 
-int uthread_resume(int tid){
+int uthread_resume(int tid){ //TODO: what if the thread wakes up but is still blocked? need to add that logic
     if (tid < 0 || tid >= MAX_THREAD_NUM) {
         fprintf(stderr, "thread library error: thread id %d is out of bounds\n", tid);
         return -1;
@@ -132,7 +132,11 @@ int uthread_resume(int tid){
         unmask(&old_mask);
         return -1;
     }
-    if (thread_pool[tid].state == THREAD_BLOCKED) {//TODO: need to add timing restriction
+    if (thread_pool[tid].state == THREAD_BLOCKED) {
+        if (thread_pool[tid].sleep_until > 0) { //don't let it get moved to the ready queue if it's still sleeping
+            unmask(&old_mask);
+            return 0;
+        }
         enqueue(&ready_queue, tid);
         thread_pool[tid].state = THREAD_READY;
     }
@@ -141,7 +145,22 @@ int uthread_resume(int tid){
 }
 
 int uthread_sleep(int num_quantums){
-     //TO DO!!!!!
+    if (current_tid == 0) {
+        fprintf(stderr, "thread library error: main thread cannot sleep\n");
+        return -1;
+    }
+    if (num_quantums <= 0) {
+        fprintf(stderr, "thread library error: sleep duration must be positive\n");
+        return -1;
+    }
+
+    sigset_t old_mask;
+    mask(&old_mask);
+
+    thread_pool[current_tid].sleep_until = total_quantum_count + num_quantums;
+    thread_pool[current_tid].state = THREAD_BLOCKED;
+    schedule_next();
+    unmask(&old_mask);
     return 0;
 }
 
@@ -157,15 +176,20 @@ int uthread_get_tid(){
 }
 
 int uthread_get_total_quantums(){
-     //TO DO!!!!!
-    return 0;
+    return total_quantum_count;
 }
 
 int uthread_get_quantums(int tid){
-     //TO DO!!!!!
-    return 0;
+    if (tid < 0 || tid >= MAX_THREAD_NUM){
+        fprintf(stderr, "thread library error: thread id %d is out of bounds\n", tid);
+        return -1;
+    }
+    if (thread_pool[tid].state == THREAD_UNUSED) {
+        fprintf(stderr, "thread library error: thread id %d does not exist\n", tid);
+        return -1; 
+    }
+    return thread_pool[tid].quantums;
 }
-
 
 /**
 * @brief Scheduler: Selects the next uthread to run.
@@ -173,13 +197,33 @@ int uthread_get_quantums(int tid){
 * This function examines the READY queue and selects the next uthread for execution.
 * It handles state transitions and triggers a context switch.
 */
-void schedule_next(void){
+void schedule_next(void){ //TODO: fix this to get rid of the bug and add checking if any sleeping threads woke up
+    //TODO: also fix bug of if a thread is sleeping and blocked and how to handle that 
+    total_quantum_count++;
+    int old_tid = current_tid;
+
     int new_tid = dequeue(&ready_queue); //TODO: problem if there is only 1 thread that runs out of quantum
-    if (thread_pool[current_tid].state == THREAD_RUNNING) {
-        thread_pool[current_tid].state = THREAD_READY;
-        enqueue(&ready_queue, current_tid);
+    if (thread_pool[old_tid].state == THREAD_RUNNING) {
+        thread_pool[old_tid].state = THREAD_READY;
+        enqueue(&ready_queue, old_tid);
     }
-    context_switch(&thread_pool[current_tid], &thread_pool[new_tid]);
+
+    current_tid = new_tid;
+    thread_pool[new_tid].quantums++;
+
+    struct itimerval timer; // we need to make sure the timer resets manually for the new thread
+    timer.it_value.tv_sec = global_quantum_usecs / 1000000;
+    timer.it_value.tv_usec = global_quantum_usecs % 1000000;
+    timer.it_interval.tv_sec = timer.it_value.tv_sec;
+    timer.it_interval.tv_usec = timer.it_value.tv_usec;
+
+    if (setitimer(ITIMER_VIRTUAL, &timer, NULL) == -1) {
+        fprintf(stderr, "system error: setitimer failed\n");
+        exit(1);
+    }
+    if (old_tid != new_tid) {
+        context_switch(&thread_pool[old_tid], &thread_pool[new_tid]);
+    }
 }
 
 /**
@@ -209,7 +253,15 @@ counters
 * @param signum The signal number, e.g., SIGVTALRM.
 */
 void timer_handler(int signum){
-    //TO DO!!!!!
+    //block SIGVTALRM so another one doesn't interrupt this 
+    sigset_t old_mask;
+    mask(&old_mask);
+
+    //call the schedule_next()
+    schedule_next();
+
+    //unmask/block the SIGVTALRM 
+    unmask(&old_mask);
 }
 
 /**
