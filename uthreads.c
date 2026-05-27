@@ -16,7 +16,7 @@ int uthread_init(int quantum_usecs){
     }
     global_quantum_usecs = quantum_usecs;
     total_quantum_count = 1;
-    thread_pool[0].quantums = 1;
+    thread_pool[0].quantums = 0;
     current_tid = 0;
     init_queue(&ready_queue);
 
@@ -113,6 +113,12 @@ int uthread_block(int tid){
     }
     remove_from_queue_by_id(&ready_queue, tid);
     thread_pool[tid].state = THREAD_BLOCKED;
+
+    //check if the thread is already sleeping, if so we flag it to show it is also blocked
+    if (thread_pool[tid].sleep_until > 0) {
+        thread_pool[tid].sleep_until = -thread_pool[tid].sleep_until;
+    }
+
     if (tid == current_tid) {
         schedule_next();
     }
@@ -120,7 +126,7 @@ int uthread_block(int tid){
     return 0;
 }
 
-int uthread_resume(int tid){ //TODO: what if the thread wakes up but is still blocked? need to add that logic
+int uthread_resume(int tid){
     if (tid < 0 || tid >= MAX_THREAD_NUM) {
         fprintf(stderr, "thread library error: thread id %d is out of bounds\n", tid);
         return -1;
@@ -132,13 +138,18 @@ int uthread_resume(int tid){ //TODO: what if the thread wakes up but is still bl
         unmask(&old_mask);
         return -1;
     }
+    //if the thread was sleeping and was also explicitly blocked- just unblock 
     if (thread_pool[tid].state == THREAD_BLOCKED) {
-        if (thread_pool[tid].sleep_until > 0) { //don't let it get moved to the ready queue if it's still sleeping
+        if (thread_pool[tid].sleep_until < 0) { 
+            thread_pool[tid].sleep_until = -thread_pool[tid].sleep_until; //turn it back to positive so it's just sleeping and not blocked
             unmask(&old_mask);
             return 0;
         }
-        enqueue(&ready_queue, tid);
-        thread_pool[tid].state = THREAD_READY;
+        //if it was just blocked and wasn't sleeping, unblock it
+        if (thread_pool[tid].sleep_until == 0){
+            enqueue(&ready_queue, tid);
+            thread_pool[tid].state = THREAD_READY;
+        }
     }
     unmask(&old_mask);
     return 0;
@@ -197,17 +208,37 @@ int uthread_get_quantums(int tid){
 * This function examines the READY queue and selects the next uthread for execution.
 * It handles state transitions and triggers a context switch.
 */
-void schedule_next(void){ //TODO: fix this to get rid of the bug and add checking if any sleeping threads woke up
-    //TODO: also fix bug of if a thread is sleeping and blocked and how to handle that 
+void schedule_next(void){ 
     total_quantum_count++;
+
+    //check if any threads have woken up 
+    for (int i = 0; i < MAX_THREAD_NUM; i++){
+        int original_timer = thread_pool[i].sleep_until;
+        int target_quantum = abs(original_timer);
+        //check if it is sleeping and needs to be woken up
+        if (target_quantum > 0 && total_quantum_count >= target_quantum) {
+            thread_pool[i].sleep_until = 0; //clear the timer if it's up
+            //check if it's still blocked though by seeing if the timer was negative
+            if(original_timer < 0){
+                continue; //keep it blocked
+            }
+            thread_pool[i].state = THREAD_READY;
+            enqueue(&ready_queue, i);
+        }
+    }
+
     int old_tid = current_tid;
 
-    int new_tid = dequeue(&ready_queue); //TODO: problem if there is only 1 thread that runs out of quantum
     if (thread_pool[old_tid].state == THREAD_RUNNING) {
         thread_pool[old_tid].state = THREAD_READY;
         enqueue(&ready_queue, old_tid);
     }
 
+    int new_tid = dequeue(&ready_queue); 
+    if (new_tid == -1) {
+        fprintf(stderr, "thread library error: deadlock detected - no threads ready to run\n");
+        exit(1);
+    }
     current_tid = new_tid;
     thread_pool[new_tid].quantums++;
 
@@ -223,8 +254,11 @@ void schedule_next(void){ //TODO: fix this to get rid of the bug and add checkin
     }
     if (old_tid != new_tid) {
         context_switch(&thread_pool[old_tid], &thread_pool[new_tid]);
+    } else {
+        thread_pool[current_tid].state = THREAD_RUNNING;
     }
 }
+
 
 /**
 * @brief Context switch helper.
@@ -241,6 +275,7 @@ void context_switch(thread_t *current, thread_t *next){
         next->state = THREAD_RUNNING;
         siglongjmp(next->env, 1);
     }
+    thread_pool[current_tid].state = THREAD_RUNNING; //this is for the second call when we resume and skip the if statement bc its == 1.
 }
 
 /**
@@ -280,7 +315,9 @@ architecture-specific
 void setup_thread(int tid, char *stack, thread_entry_point entry_point){
     thread_pool[tid].tid = tid;
     thread_pool[tid].entry = entry_point;
-    thread_pool[tid].quantums = 0;
+    if(thread_pool[tid].state != THREAD_TERMINATED){
+        thread_pool[tid].quantums = 0;
+    }
     thread_pool[tid].sleep_until = 0;
     thread_pool[tid].state = THREAD_READY;
     setup_jmpbuff(&thread_pool[tid].env, stack, STACK_SIZE, entry_point);
