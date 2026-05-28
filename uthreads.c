@@ -7,6 +7,13 @@ queue ready_queue;
 int current_tid;
 static int global_quantum_usecs;
 static int total_quantum_count;
+void schedule_next(void);
+void context_switch(thread_t *current, thread_t *next);
+void timer_handler(int signum);
+void setup_thread(int tid, char *stack, thread_entry_point entry_point);
+void mask(sigset_t *old_mask); 
+void unmask(sigset_t *old_mask);
+
 
 
 int uthread_init(int quantum_usecs){
@@ -81,7 +88,11 @@ int uthread_terminate(int tid){
     sigset_t old_mask;
     mask(&old_mask);
     if(tid == 0) {
-        //TODO: Add cleanup
+        struct itimerval stop_timer = {0};
+        if (setitimer(ITIMER_VIRTUAL, &stop_timer, NULL) == -1) {
+            fprintf(stderr, "system error: failed to stop timer\n");
+            exit(1);
+        }
         exit(0);
     }
     if (thread_pool[tid].state == THREAD_UNUSED || thread_pool[tid].state == THREAD_TERMINATED) { //Invalid thread
@@ -180,13 +191,6 @@ int uthread_sleep(int num_quantums){
 
 int uthread_get_tid(){
     return current_tid;
-    // for (int i = 0; i < MAX_THREAD_NUM; i++) {
-    //     if (thread_pool[i].state == THREAD_RUNNING) {
-    //         return i;
-    //     }
-    // }
-    // fprintf(stderr, "thread library error: no thread is marked as running\n");
-    // return -1;
 }
 
 int uthread_get_total_quantums(){

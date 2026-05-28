@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <unistd.h>
-#include "uthreads.h"
+#include "../uthreads.h"
 
 #define SCHED_LENGTH 10
 
