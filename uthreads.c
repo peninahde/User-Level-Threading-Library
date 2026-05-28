@@ -296,7 +296,8 @@ counters
 * @param signum The signal number, e.g., SIGVTALRM.
 */
 void timer_handler(int signum){
-    //block SIGVTALRM so another one doesn't interrupt this 
+    //block SIGVTALRM so another one doesn't interrupt this
+    (void)signum; //Gets rid of warning 
     sigset_t old_mask;
     mask(&old_mask);
 
