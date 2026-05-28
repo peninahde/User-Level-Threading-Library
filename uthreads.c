@@ -183,8 +183,9 @@ int uthread_sleep(int num_quantums){
     sigset_t old_mask;
     mask(&old_mask);
 
-    thread_pool[current_tid].sleep_until = total_quantum_count + num_quantums;
-    uthread_block(current_tid);
+    thread_pool[current_tid].sleep_until = total_quantum_count + num_quantums + 1;
+    thread_pool[current_tid].state = THREAD_BLOCKED;
+    schedule_next();
     unmask(&old_mask);
     return 0;
 }
@@ -248,8 +249,7 @@ void schedule_next(void){
     }
     current_tid = new_tid;
     thread_pool[new_tid].quantums++;
-    total_quantum_count++;
-
+    
     struct itimerval timer; // we need to make sure the timer resets manually for the new thread
     timer.it_value.tv_sec = global_quantum_usecs / 1000000;
     timer.it_value.tv_usec = global_quantum_usecs % 1000000;
