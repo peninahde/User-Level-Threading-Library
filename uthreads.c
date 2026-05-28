@@ -16,7 +16,11 @@ int uthread_init(int quantum_usecs){
     }
     global_quantum_usecs = quantum_usecs;
     total_quantum_count = 1;
-    thread_pool[0].quantums = 0;
+    thread_pool[0].quantums = 1;
+    thread_pool[0].entry = NULL;
+    thread_pool[0].sleep_until = 0;
+    thread_pool[0].state = THREAD_RUNNING;
+    thread_pool[0].tid = 0;
     current_tid = 0;
     init_queue(&ready_queue);
 
@@ -53,7 +57,6 @@ int uthread_spawn(thread_entry_point entry_point){
     mask(&old_mask);
 
     int new_id = -1;
-    thread_t* new_thread;
     for (int i = 0; i < MAX_THREAD_NUM; i++) {
         if (thread_pool[i].state == THREAD_UNUSED || thread_pool[i].state == THREAD_TERMINATED) {
             new_id = i;
@@ -102,6 +105,7 @@ int uthread_block(int tid){
         return -1;
     }
     if (tid == 0) {
+        fprintf(stderr, "thread library error: cannot block main thread");
         return -1;
     }
     sigset_t old_mask;
@@ -169,8 +173,7 @@ int uthread_sleep(int num_quantums){
     mask(&old_mask);
 
     thread_pool[current_tid].sleep_until = total_quantum_count + num_quantums;
-    thread_pool[current_tid].state = THREAD_BLOCKED;
-    schedule_next();
+    uthread_block(current_tid);
     unmask(&old_mask);
     return 0;
 }
@@ -241,6 +244,7 @@ void schedule_next(void){
     }
     current_tid = new_tid;
     thread_pool[new_tid].quantums++;
+    total_quantum_count++;
 
     struct itimerval timer; // we need to make sure the timer resets manually for the new thread
     timer.it_value.tv_sec = global_quantum_usecs / 1000000;
