@@ -27,3 +27,8 @@ A lightweight user-level threading framework built entirely in C, featuring cust
 ## Usage
 
 Include the library header in your low-level C applications to manage cooperative or preemptive user-space tasks independently of kernel thread pools.
+
+## Authors
+Built as a two-person project by Peninah Deichman and Avi Grad.
+- **Peninah:** library setup (`uthread_init`), the Round-Robin scheduler (`schedule_next`), sleep and resume, quantum counting, the example program and the scheduler tests.
+- **Avi:** spawning, terminating and blocking threads, the context switch and signal masking, the ready queue (`queue.c`) and its tests.
